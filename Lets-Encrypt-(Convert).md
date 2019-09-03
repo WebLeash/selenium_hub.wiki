@@ -93,16 +93,16 @@ In the Server Management section, modify the Site URL to remove the :8154 port s
 
 Scroll down to the bottom of the page and click SAVE to implement the change immediately. Your site is now set up to proxy all requests for your domain through Nginx to the GoCD web UI.
 
- Configuring GoCD’s Native SSL to Use Let’s Encrypt Certificates
+ # Configuring GoCD’s Native SSL to Use Let’s Encrypt Certificates
 Follow this section if you’d like to configure GoCD’s own web server to use Let’s Encrypt certificates. In this configuration, we will replace the self-signed certificate already used by the GoCD server with a trusted certificate provided by Let’s Encrypt. To do this though, we will need to convert the certificate files to a new format and import them into a Java keystore file. We will create a script so that the process can be repeated every time the certificate files are renewed.
 
-Additional Requirements
+# Additional Requirements
 If you wish to handle all SSL operations from within GoCD itself, you will need to download a certificate from Let’s Encrypt without the web server configuration procedure. Follow this guide to download the appropriate client and obtain a certificate for your domain:
 
 How To Use Certbot Standalone Mode to Retrieve Let’s Encrypt SSL Certificates: You can skip the step that sets up automatic renewal, as we will be creating a specific script to run during this process.
 Once you’ve completed the above guides, GoCD should still be accessible using the self-signed certificate by accessing https://your_domain:8154 and the Let’s Encrypt provided certificate files should be available within the /etc/letsencrypt/live/your_domain directory.
 
-Creating the Certificate Conversion Script
+# Creating the Certificate Conversion Script
 GoCD uses a Java keystore to handle SSL certificates. Unfortunately, this is a different format than the one used by Let’s Encrypt. To use our Let’s Encrypt certificates with GoCD, we will have to convert them using a very specific procedure.
 
 Because of the complexity of the procedure and our need to convert certificates each time they are renewed, we will create a script to automate the procedure. In the /usr/local/bin directory, create and open a script called convert_certs_for_gocd.sh in your text editor:
@@ -191,7 +191,7 @@ At the end of the script, we check that the script is being called with the appr
 
 When you are finished, save and close the file to continue.
 
-Performing the Initial Conversion
+# Performing the Initial Conversion
 Now that we have a conversion script, we should use it to perform the initial certificate conversion.
 
 First, mark the script as executable so that it can be executed directly without calling an interpreter:
@@ -230,7 +230,7 @@ Chrome SSL cert trusted icon
 
 This means that GoCD was able to use the Let’s Encrypt certificate that we converted.
 
-Setting Up an Auto Renew Hook
+# Setting Up an Auto Renew Hook
 Now that we’ve verified that our script converted the certificate assets correctly, we can make sure that certbot calls our script every time the certificate is renewed.
 
 Open the renewal configuration file for your domain within the /etc/letsencrypt/renewal directory by typing:
@@ -277,5 +277,5 @@ Congratulations, all renewals succeeded. The following certs have been renewed:
 **          (The test certificates above have not been saved.)
 The above output verify that the changes we made did not prevent certificate renewal. The output also indicates that the renewal hook is pointed to the correct script location.
 
-Conclusion
+# Conclusion
 In this guide, we’ve covered two different ways of securing a GoCD installation with a trusted SSL certificate from Let’s Encrypt. The first method set up the certificate with Nginx and then proxied traffic through to GoCD’s web interface. The second option converted the Let’s Encrypt certificate files to the PKCS 12 format and imported them into a Java keystore file to be used by GoCD natively. Both options secure GoCD’s web interface with a trusted certificate, but they accomplish this using different strategies and with unique trade-offs. The approach that is right for you will largely depend on your team’s requirements and goals.
