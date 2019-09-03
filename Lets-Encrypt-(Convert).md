@@ -171,6 +171,7 @@ _install_new_keystore () {_
 _}_
 
 _if (( EUID != 0 )); then_
+
     _error "This script requires root privileges"_
 _fi_
 
