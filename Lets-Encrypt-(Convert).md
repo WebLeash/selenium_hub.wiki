@@ -1,5 +1,114 @@
+Introduction
+GoCD is a powerful continuous integration and delivery platform designed to automate testing and release processes. With many advanced features like the ability to compare builds, visualize complex workflows, and automate build version tracking, GoCD is a flexible tool that can help teams deliver well-tested software to production environments.
 
+In the last article, we installed the GoCD server, set up an agent, and configured authentication. In this guide, we will configure GoCD to use a trusted Let’s Encrypt SSL certificate to prevent browser warnings when accessing the web interface. We will provide instructions for two different possible configurations.
+
+The first method will install an Nginx web server as a reverse proxy that will forward connections to GoCD’s HTTP endpoint. This choice provides a more seamless Let’s Encrypt experience and will probably be the best option for most people.
+
+The second method we will discuss will acquire a certificate from Let’s Encrypt and then switch out the certificate used by GoCD’s HTTPS endpoint. While this removes the requirement for a separate web server, possibly saving resources, GoCD uses the Java keystore SSL certificate repository which is not directly compatible with the certificate format offered by Let’s Encrypt. We will need to create a script to automatically convert the certificates to the expected format every time a renewal occurs. This option is best if your server has minimal resources and you want to allocate everything available to GoCD itself.
+
+Prerequisites
+If you do not already have a GoCD server configured on Ubuntu 16.04, you will need to configure one before starting this guide. The base server requires at least 2G of RAM and 2 CPU cores. GoCD also needs a dedicated partition or disk to use for artifact storage. You can learn how to configure this additional space using one of these two guides:
+
+If you are using DigitalOcean as your server host, you can use a block storage volume as the artifact storage location. Follow this guide to learn how to provision, format, and mount a DigitalOcean block storage volume.
+If you are not using DigitalOcean, follow this guide to learn how to partition, format, and mount devices on generic hosts.
+After the server is set up, you can perform some initial configuration and install GoCD using these guides:
+
+Initial Server Setup with Ubuntu 16.04: This guide will show you how to create a sudo user and set up a basic firewall.
+How To Install and Configure GoCD on Ubuntu 16.04: This guide will take you through installing the software, configuring an artifacts mount point, and setting up user authentication.
+To acquire an SSL certificate from Let’s Encrypt, your server will need to have a domain name.
+
+Further requirements depend on the method you want to pursue and will be explained in the appropriate sections. When you are ready to continue, choose the method you want to use and follow the associated instructions.
+
+Option 1: Configuring Nginx as a Reverse Proxy for GoCD
+If you’d like to set up Nginx as an SSL terminating reverse proxy for GoCD, follow this section. In this configuration, Nginx will be configured to serve HTTPS traffic using the Let’s Encrypt certificate. It will decrypt client connections and then forward traffic to GoCD’s web interface using regular HTTP. This requires some additional overhead for the Nginx frontend, but is a more straightforward approach.
+
+Additional Requirements
+If you want to use Nginx as a reverse proxy for GoCD, you will first need to install Nginx and the Let’s Encrypt client and then request a certificate for your domain. These tutorials provide the steps necessary to obtain a certificate and configure your web server:
+
+How To Install Nginx on Ubuntu 16.04
+How To Secure Nginx with Let’s Encrypt on Ubuntu 16.04
+Once you’ve completed the above guides, GoCD should still be accessible using the self-signed certificate by accessing https://your_domain:8154 and the default Nginx page should be displayed using the Let’s Encrypt certificate when you remove the port specification.
+
+Now, we can configure Nginx to proxy requests to the GoCD backend so that the client connections are encrypted with the Let’s Encrypt certificate.
+
+Configuring Nginx To Proxy to GoCD’s HTTP Web Interface
+We’ve downloaded an SSL certificate from Let’s Encrypt and configured Nginx to use the certificate when serving requests on the default SSL port. Our next step is to configure Nginx to proxy those requests to GoCD’s regular HTTP web interface, available on port 8153.
+
+To get started, open up the default Nginx server block file that’s configured to use your Let’s Encrypt certificate:
+
+sudo nano /etc/nginx/sites-available/default
+At the top of the file, outside of the server block, open a new upsteam section. We will call this block gocd so that we can easily recognize it later. Inside, specify the address that Nginx can use to contact GoCD’s HTTP interface. In our case, this would use the local loopback device, so the full address should be 127.0.0.1:8153:
+
+/etc/nginx/sites-available/default
+upstream gocd {
+    server 127.0.0.1:8153;
+}
+
+server {
+    . . .
+Next, in the server block, find the location / block. Inside, comment out the try_files directive so that we can specify our proxy configuration. In place of the try_files line, add a proxy pass to the gocd upstream we defined, using the http:// protocol. Include the proxy_params file to set the other proxy settings that our location block requires:
+
+/etc/nginx/sites-available/default
+. . .
+
+server
+    . . .
+
+    location / {
+        #try_files $uri $uri/ =404;
+        proxy_pass http://gocd;
+        include proxy_params;
+    }
+
+    . . .
+Save and close the file when you are finished.
+
+Once you’re back on the command line, check the Nginx configuration for syntax errors by typing:
+
+sudo nginx -t
+If no errors are found, restart the Nginx service by typing:
+
+sudo systemctl restart nginx
+Your GoCD web UI should now be accessible through your regular domain name with the https:// protocol.
+
+Note: Although we’re proxying requests on port 80 and 443 through Nginx, we still need to keep the 8154 HTTPS port open in our firewall. GoCD agents need to be able to contact the GoCD server directly (without a proxy) so the server can validate the client’s SSL certificate directly. Leaving port 8154 open will allow external agents to contact the server correctly while regular web requests through the browser can go through the proxy.
+
+The final item we need to adjust is the Site URL setting within GoCD’s web UI.
+
+Updating the GoCD Site URL to Use the New Address
+Once you’ve restarted Nginx, the only remaining task is to modify the Site URL setting that GoCD uses internally to construct appropriate links.
+
+Visit your GoCD server domain in your web browser and log in if necessary:
+
+https://example.com
+Next, click ADMIN in the top menu bar and select Server Configuration from the drop down menu:
 # Below is the script to convert SSL Cert to GoCd Format.
+
+![GoCD](https://assets.digitalocean.com/articles/gocd_ssl_1604/config_server_link.png)
+
+In the Server Management section, modify the Site URL to remove the :8154 port specification from the end. If you were using an IP address instead of a domain name previously, change the URL to use your domain name as well:
+
+![](https://assets.digitalocean.com/articles/gocd_ssl_1604/site_url_setting.png)
+
+Scroll down to the bottom of the page and click SAVE to implement the change immediately. Your site is now set up to proxy all requests for your domain through Nginx to the GoCD web UI.
+
+ Configuring GoCD’s Native SSL to Use Let’s Encrypt Certificates
+Follow this section if you’d like to configure GoCD’s own web server to use Let’s Encrypt certificates. In this configuration, we will replace the self-signed certificate already used by the GoCD server with a trusted certificate provided by Let’s Encrypt. To do this though, we will need to convert the certificate files to a new format and import them into a Java keystore file. We will create a script so that the process can be repeated every time the certificate files are renewed.
+
+Additional Requirements
+If you wish to handle all SSL operations from within GoCD itself, you will need to download a certificate from Let’s Encrypt without the web server configuration procedure. Follow this guide to download the appropriate client and obtain a certificate for your domain:
+
+How To Use Certbot Standalone Mode to Retrieve Let’s Encrypt SSL Certificates: You can skip the step that sets up automatic renewal, as we will be creating a specific script to run during this process.
+Once you’ve completed the above guides, GoCD should still be accessible using the self-signed certificate by accessing https://your_domain:8154 and the Let’s Encrypt provided certificate files should be available within the /etc/letsencrypt/live/your_domain directory.
+
+Creating the Certificate Conversion Script
+GoCD uses a Java keystore to handle SSL certificates. Unfortunately, this is a different format than the one used by Let’s Encrypt. To use our Let’s Encrypt certificates with GoCD, we will have to convert them using a very specific procedure.
+
+Because of the complexity of the procedure and our need to convert certificates each time they are renewed, we will create a script to automate the procedure. In the /usr/local/bin directory, create and open a script called convert_certs_for_gocd.sh in your text editor:
+
+sudo nano /usr/local/bin/convert_certs_for_gocd.sh
+Inside, paste the following script. The only setting you’ll need to update is the value of the base_domain variable. Set that to your GoCD server’s domain name (this should match the value of the directory within /etc/letsencrypt/live/):
 
 _#!/bin/bash_
 
@@ -96,3 +205,77 @@ Because the GoCD server has to restart, the process can take some time. After th
 sudo watch netstat -plnt
 This view will show the TCP ports that applications are currently listening on with a two second refresh rate. When GoCD starts listening to ports 8153 and 8154, the screen should look like this:
 
+Active Internet connections (only servers)
+Proto Recv-Q Send-Q Local Address           Foreign Address         State       PID/Program name
+tcp        0      0 0.0.0.0:22              0.0.0.0:*               LISTEN      1736/sshd
+tcp6       0      0 :::22                   :::*                    LISTEN      1736/sshd
+tcp6       0      0 :::8153                 :::*                    LISTEN      8942/java
+tcp6       0      0 :::8154                 :::*                    LISTEN      8942/java
+Once ports 8153 and 8154 are present, hit CTRL-C to exit the display.
+
+After the application begins listening for connections, check the web interface by visiting your GoCD domain on port 8154 using HTTPS:
+
+https://example.com:8154
+Previously, when this page was accessed, an icon in the address bar indicated that the certificate could not be trusted (note that your browser’s visual indicator may be different):
+
+Chrome SSL cert not trusted icon
+
+The first time you visited, you likely had to click through a warning screen in your browser:
+
+Browser SSL warning
+
+Now that we’ve replaced the self-signed certificate with a trusted certificate provided by Let’s Encrypt, the browser will indicate that the certificate is trusted and users will not have to bypass a browser warning to access the site. Note that the previous certificate may be cached by your browser until you close your current tab, window, or session:
+
+Chrome SSL cert trusted icon
+
+This means that GoCD was able to use the Let’s Encrypt certificate that we converted.
+
+Setting Up an Auto Renew Hook
+Now that we’ve verified that our script converted the certificate assets correctly, we can make sure that certbot calls our script every time the certificate is renewed.
+
+Open the renewal configuration file for your domain within the /etc/letsencrypt/renewal directory by typing:
+
+sudo nano /etc/letsencrypt/renewal/example.com.conf
+Inside, in the [renewalparams] section of the file, add a line setting renew_hook to the location of your script:
+
+/etc/letsencrypt/renewal/example.com.conf
+. . .
+[renewalparams]
+. . .
+renew_hook = /usr/local/bin/convert_certs_for_gocd.sh
+The certbot software installs a cron job that checks whether any certificates should be renewed twice a day. After a certificate is renewed, the script specified by renew_hook will be run. This way, we can ensure that GoCD is always using the latest valid certificate acquired from Let’s Encrypt.
+
+Save and close the file when you are finished.
+
+You can test that you didn’t introduce any syntax errors to the file by doing a dry run of the renewal procedure. Note that this won’t run our certificate conversion script, but it will print out a notice about it being skipped:
+
+sudo certbot renew --dry-run
+Output
+Saving debug log to /var/log/letsencrypt/letsencrypt.log
+
+-------------------------------------------------------------------------------
+Processing /etc/letsencrypt/renewal/example.com.conf
+-------------------------------------------------------------------------------
+Cert not due for renewal, but simulating renewal for dry run
+Renewing an existing certificate
+Performing the following challenges:
+http-01 challenge for example.com
+Waiting for verification…
+Cleaning up challenges
+Dry run: skipping renewal hook command: /usr/local/bin/convert_certs_for_gocd.sh
+
+-------------------------------------------------------------------------------
+new certificate deployed without reload, fullchain is
+/etc/letsencrypt/live/example.com/fullchain.pem
+-------------------------------------------------------------------------------
+** DRY RUN: simulating 'certbot renew' close to cert expiry
+**          (The test certificates below have not been saved.)
+
+Congratulations, all renewals succeeded. The following certs have been renewed:
+  /etc/letsencrypt/live/example.com/fullchain.pem (success)
+** DRY RUN: simulating 'certbot renew' close to cert expiry
+**          (The test certificates above have not been saved.)
+The above output verify that the changes we made did not prevent certificate renewal. The output also indicates that the renewal hook is pointed to the correct script location.
+
+Conclusion
+In this guide, we’ve covered two different ways of securing a GoCD installation with a trusted SSL certificate from Let’s Encrypt. The first method set up the certificate with Nginx and then proxied traffic through to GoCD’s web interface. The second option converted the Let’s Encrypt certificate files to the PKCS 12 format and imported them into a Java keystore file to be used by GoCD natively. Both options secure GoCD’s web interface with a trusted certificate, but they accomplish this using different strategies and with unique trade-offs. The approach that is right for you will largely depend on your team’s requirements and goals.
